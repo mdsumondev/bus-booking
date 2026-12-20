@@ -1,0 +1,2 @@
+# Workspace-wide ignore rules are centralized in the root .gitignore.
+# Do not ignore source, config, docs, public assets, or .env.example here.

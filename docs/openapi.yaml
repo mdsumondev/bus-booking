@@ -1,0 +1,1211 @@
+openapi: 3.0.3
+info:
+  title: Bus Ticket Booking Platform API
+  version: 0.1.0
+  description: |
+    MVP REST API contract for a multi-operator bus ticket booking platform (Bangladesh).
+    - Currency: BDT (৳), money also represented as integer paisa.
+    - Timezone: Asia/Dhaka for schedule semantics; API timestamps are ISO 8601 UTC.
+    - Backend is authoritative for fares, seat availability, booking/payment status, and permissions.
+servers:
+  - url: http://localhost:4000/api/v1
+    description: Local development
+tags:
+  - name: Health
+  - name: Auth
+  - name: Users
+  - name: Operators
+  - name: Buses
+  - name: Routes
+  - name: Trips
+  - name: Bookings
+  - name: Payments
+  - name: Tickets
+  - name: Cancellations
+  - name: Admin
+
+security:
+  - bearerAuth: []
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    PageParam:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    LimitParam:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    SortByParam:
+      name: sortBy
+      in: query
+      schema: { type: string }
+      description: Allowlisted per endpoint.
+    SortOrderParam:
+      name: sortOrder
+      in: query
+      schema: { type: string, enum: [asc, desc], default: desc }
+    IdParam:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [success, error]
+      properties:
+        success: { type: boolean, enum: [false] }
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum: [VALIDATION_ERROR, UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, CONFLICT, SEAT_NOT_AVAILABLE, BOOKING_HOLD_EXPIRED, PAYMENT_VERIFICATION_FAILED, RATE_LIMITED, INTERNAL_ERROR]
+            message: { type: string }
+            details:
+              type: array
+              items:
+                type: object
+                properties:
+                  field: { type: string }
+                  message: { type: string }
+            requestId: { type: string }
+    PaginationMeta:
+      type: object
+      properties:
+        requestId: { type: string }
+        pagination:
+          type: object
+          properties:
+            page: { type: integer }
+            limit: { type: integer }
+            total: { type: integer }
+            totalPages: { type: integer }
+    Money:
+      type: object
+      properties:
+        amountPaisa: { type: integer, minimum: 0, example: 120000 }
+        currency: { type: string, enum: [BDT] }
+        amountBdt: { type: string, example: "1200.00" }
+    User:
+      type: object
+      properties:
+        id: { type: string }
+        role: { type: string, enum: [PASSENGER, OPERATOR, ADMIN] }
+        status: { type: string, enum: [ACTIVE, PENDING, SUSPENDED, DELETED] }
+        name: { type: string }
+        phone: { type: string, example: "+8801XXXXXXXXX" }
+        email: { type: string, format: email }
+        operatorId: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+    AuthTokens:
+      type: object
+      properties:
+        accessToken: { type: string }
+        refreshToken: { type: string, description: "May also be set as httpOnly cookie." }
+        tokenType: { type: string, example: Bearer }
+        expiresInSeconds: { type: integer }
+    RegisterPassengerRequest:
+      type: object
+      required: [name, phone, password]
+      properties:
+        name: { type: string }
+        phone: { type: string }
+        email: { type: string, format: email }
+        password: { type: string, minLength: 8 }
+    RegisterOperatorRequest:
+      type: object
+      required: [name, phone, password, operator]
+      properties:
+        name: { type: string }
+        phone: { type: string }
+        email: { type: string, format: email }
+        password: { type: string, minLength: 8 }
+        operator:
+          type: object
+          required: [name, contactPhone, address]
+          properties:
+            name: { type: string }
+            contactPhone: { type: string }
+            contactEmail: { type: string, format: email }
+            address:
+              type: object
+              required: [line1, city]
+              properties:
+                line1: { type: string }
+                line2: { type: string }
+                city: { type: string }
+                district: { type: string }
+                postalCode: { type: string }
+            license:
+              type: object
+              properties:
+                number: { type: string }
+                documentUrl: { type: string }
+    LoginRequest:
+      type: object
+      required: [identifier, password]
+      properties:
+        identifier: { type: string, description: "Phone or email" }
+        password: { type: string }
+    RefreshRequest:
+      type: object
+      properties:
+        refreshToken: { type: string, description: "Optional if cookie-based." }
+    Operator:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        slug: { type: string }
+        status: { type: string, enum: [PENDING_APPROVAL, ACTIVE, REJECTED, SUSPENDED] }
+        contactPhone: { type: string }
+        contactEmail: { type: string }
+        address: { type: object }
+        rejectionReason: { type: string, nullable: true }
+        suspensionReason: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+    Bus:
+      type: object
+      properties:
+        id: { type: string }
+        operatorId: { type: string }
+        name: { type: string }
+        registrationNo: { type: string }
+        type: { type: string, enum: [AC, NON_AC, COACH, MINIBUS] }
+        seatCount: { type: integer }
+        seatLayout:
+          type: object
+          properties:
+            seats:
+              type: array
+              items:
+                type: object
+                required: [seatNumber, type, isBookable]
+                properties:
+                  seatNumber: { type: string, example: "A1" }
+                  type: { type: string, enum: [SEAT] }
+                  isBookable: { type: boolean }
+        amenities: { type: array, items: { type: string } }
+        isActive: { type: boolean }
+    BusCreateRequest:
+      type: object
+      required: [name, registrationNo, type, seatLayout]
+      properties:
+        name: { type: string }
+        registrationNo: { type: string }
+        type: { type: string, enum: [AC, NON_AC, COACH, MINIBUS] }
+        amenities: { type: array, items: { type: string } }
+        seatLayout:
+          type: object
+          required: [seats]
+          properties:
+            rows: { type: integer }
+            columns: { type: integer }
+            seats:
+              type: array
+              items:
+                type: object
+                required: [seatNumber, type, isBookable]
+                properties:
+                  seatNumber: { type: string }
+                  type: { type: string, enum: [SEAT] }
+                  isBookable: { type: boolean }
+    Route:
+      type: object
+      properties:
+        id: { type: string }
+        operatorId: { type: string }
+        name: { type: string }
+        origin: { type: object, properties: { city: { type: string }, locationName: { type: string } } }
+        destination: { type: object, properties: { city: { type: string }, locationName: { type: string } } }
+        boardingPoints: { type: array, items: { $ref: '#/components/schemas/Point' } }
+        droppingPoints: { type: array, items: { $ref: '#/components/schemas/Point' } }
+        isActive: { type: boolean }
+    Point:
+      type: object
+      required: [pointId, name]
+      properties:
+        pointId: { type: string }
+        name: { type: string }
+        address: { type: string }
+        scheduleOffsetMinutes: { type: integer }
+    RouteCreateRequest:
+      type: object
+      required: [name, origin, destination, boardingPoints, droppingPoints]
+      properties:
+        name: { type: string }
+        origin: { type: object, required: [city, locationName], properties: { city: { type: string }, locationName: { type: string } } }
+        destination: { type: object, required: [city, locationName], properties: { city: { type: string }, locationName: { type: string } } }
+        boardingPoints: { type: array, items: { $ref: '#/components/schemas/Point' } }
+        droppingPoints: { type: array, items: { $ref: '#/components/schemas/Point' } }
+        isActive: { type: boolean, default: true }
+    Trip:
+      type: object
+      properties:
+        id: { type: string }
+        operatorId: { type: string }
+        busId: { type: string }
+        routeId: { type: string }
+        operatorName: { type: string }
+        routeName: { type: string }
+        originCity: { type: string }
+        destinationCity: { type: string }
+        departureAt: { type: string, format: date-time }
+        arrivalAt: { type: string, format: date-time }
+        journeyDate: { type: string, example: "2026-12-20" }
+        timezone: { type: string, example: "Asia/Dhaka" }
+        fare: { $ref: '#/components/schemas/Money' }
+        status: { type: string, enum: [DRAFT, PUBLISHED, UNPUBLISHED, CANCELLED, COMPLETED] }
+        totalSeats: { type: integer }
+        availableSeatsCount: { type: integer }
+        bus: { type: object, properties: { type: { type: string }, name: { type: string } } }
+    TripCreateRequest:
+      type: object
+      required: [busId, routeId, departureAt, arrivalAt, farePerSeatPaisa]
+      properties:
+        busId: { type: string }
+        routeId: { type: string }
+        departureAt: { type: string, format: date-time, description: "UTC instant; must represent Asia/Dhaka schedule" }
+        arrivalAt: { type: string, format: date-time }
+        farePerSeatPaisa: { type: integer, minimum: 1 }
+        bookingCutoffMinutes: { type: integer, minimum: 0 }
+        status: { type: string, enum: [DRAFT, PUBLISHED], default: DRAFT }
+    TripSeat:
+      type: object
+      properties:
+        seatNumber: { type: string }
+        seatType: { type: string, enum: [SEAT] }
+        status: { type: string, enum: [AVAILABLE, HELD, BOOKED, BLOCKED] }
+        fare: { $ref: '#/components/schemas/Money' }
+    Booking:
+      type: object
+      properties:
+        id: { type: string }
+        pnr: { type: string, nullable: true }
+        userId: { type: string }
+        operatorId: { type: string }
+        tripId: { type: string }
+        status: { type: string, enum: [PENDING, HELD, CONFIRMED, CANCELLED, CANCELLED_BY_OPERATOR, EXPIRED, FAILED, COMPLETED] }
+        passenger:
+          type: object
+          properties:
+            name: { type: string }
+            phone: { type: string }
+            email: { type: string }
+        boardingPoint: { $ref: '#/components/schemas/Point' }
+        droppingPoint: { $ref: '#/components/schemas/Point' }
+        seatNumbers: { type: array, items: { type: string } }
+        fare:
+          type: object
+          properties:
+            baseAmount: { $ref: '#/components/schemas/Money' }
+            feeAmount: { $ref: '#/components/schemas/Money' }
+            taxAmount: { $ref: '#/components/schemas/Money' }
+            discountAmount: { $ref: '#/components/schemas/Money' }
+            totalAmount: { $ref: '#/components/schemas/Money' }
+        holdExpiresAt: { type: string, format: date-time, nullable: true }
+        paymentStatus: { type: string, enum: [NOT_INITIATED, PENDING, VERIFIED, FAILED, MISMATCH, REFUND_PENDING, REFUNDED] }
+        createdAt: { type: string, format: date-time }
+    CreateBookingRequest:
+      type: object
+      required: [tripId, seatNumbers, passenger, boardingPointId, droppingPointId]
+      properties:
+        tripId: { type: string }
+        seatNumbers: { type: array, minItems: 1, items: { type: string } }
+        passenger:
+          type: object
+          required: [name, phone]
+          properties:
+            name: { type: string }
+            phone: { type: string }
+            email: { type: string, format: email }
+        boardingPointId: { type: string }
+        droppingPointId: { type: string }
+        idempotencyKey: { type: string, description: "Optional; can also be sent as Idempotency-Key header." }
+    Payment:
+      type: object
+      properties:
+        id: { type: string }
+        bookingId: { type: string }
+        provider: { type: string, enum: [SSLCOMMERZ, BKASH, NAGAD, MANUAL] }
+        providerPaymentRef: { type: string, nullable: true }
+        status: { type: string, enum: [INITIATED, PENDING, VERIFIED, FAILED, MISMATCH, CANCELLED, EXPIRED] }
+        amount: { $ref: '#/components/schemas/Money' }
+        paidAmountPaisa: { type: integer, nullable: true }
+        verification:
+          type: object
+          properties:
+            verifiedAt: { type: string, format: date-time }
+            providerStatus: { type: string }
+        createdAt: { type: string, format: date-time }
+    PaymentInitiateRequest:
+      type: object
+      required: [bookingId, provider]
+      properties:
+        bookingId: { type: string }
+        provider: { type: string, enum: [SSLCOMMERZ, BKASH, NAGAD] }
+        returnUrl: { type: string, format: uri }
+        cancelUrl: { type: string, format: uri }
+    Ticket:
+      type: object
+      properties:
+        id: { type: string }
+        bookingId: { type: string }
+        pnr: { type: string }
+        status: { type: string, enum: [ISSUED, CANCELLED, USED, VOID] }
+        boardingStatus: { type: string, enum: [NOT_BOARDED, BOARDED] }
+        issuedAt: { type: string, format: date-time }
+        passengerSnapshot: { type: object }
+        tripSnapshot: { type: object }
+        seatNumbers: { type: array, items: { type: string } }
+        fareSnapshot: { type: object }
+    Cancellation:
+      type: object
+      properties:
+        id: { type: string }
+        bookingId: { type: string }
+        tripId: { type: string }
+        source: { type: string, enum: [PASSENGER, OPERATOR, ADMIN, SYSTEM] }
+        reason: { type: string }
+        status: { type: string, enum: [REQUESTED, APPROVED, REJECTED, COMPLETED] }
+        refundStatus: { type: string, enum: [NOT_REQUIRED, PENDING, PROCESSING, SUCCEEDED, FAILED] }
+        eligibleAmount: { $ref: '#/components/schemas/Money' }
+        refundAmount: { $ref: '#/components/schemas/Money' }
+        createdAt: { type: string, format: date-time }
+    CancelBookingRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string }
+    AdminConfig:
+      type: object
+      properties:
+        seatHoldMinutes: { type: integer, minimum: 1, maximum: 30, example: 10 }
+        passengerCancellationCutoffMinutes: { type: integer, minimum: 0, example: 120 }
+        serviceFeePaisa: { type: integer, minimum: 0 }
+        defaultCurrency: { type: string, enum: [BDT] }
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Health check
+      security: []
+      responses:
+        '200':
+          description: Service healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean, example: true }
+                  data:
+                    type: object
+                    properties:
+                      status: { type: string, example: ok }
+                      time: { type: string, format: date-time }
+
+  /auth/register/passenger:
+    post:
+      tags: [Auth]
+      summary: Register passenger
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterPassengerRequest' }
+      responses:
+        '201':
+          description: Passenger registered
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      user: { $ref: '#/components/schemas/User' }
+                      tokens: { $ref: '#/components/schemas/AuthTokens' }
+        '400': { description: Validation error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '409': { description: Duplicate account, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /auth/register/operator:
+    post:
+      tags: [Auth]
+      summary: Register operator (pending approval)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterOperatorRequest' }
+      responses:
+        '201':
+          description: Operator application created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      user: { $ref: '#/components/schemas/User' }
+                      operator: { $ref: '#/components/schemas/Operator' }
+                      tokens: { $ref: '#/components/schemas/AuthTokens' }
+        '400': { description: Validation error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Logged in
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      user: { $ref: '#/components/schemas/User' }
+                      tokens: { $ref: '#/components/schemas/AuthTokens' }
+        '401': { description: Invalid credentials, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Refresh access token
+      security: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RefreshRequest' }
+      responses:
+        '200': { description: Tokens refreshed }
+        '401': { description: Invalid refresh token, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Logout / revoke refresh token
+      responses:
+        '200': { description: Logged out }
+
+  /users/me:
+    get:
+      tags: [Users]
+      summary: Get current user profile
+      responses:
+        '200':
+          description: Current user
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data: { $ref: '#/components/schemas/User' }
+    patch:
+      tags: [Users]
+      summary: Update current user profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                email: { type: string, format: email }
+      responses:
+        '200': { description: Updated }
+
+  /operators:
+    get:
+      tags: [Operators]
+      summary: List operators (admin) or own operator context
+      description: Admin can list/filter all operators. Operator may use /operators/me.
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: status
+          in: query
+          schema: { type: string, enum: [PENDING_APPROVAL, ACTIVE, REJECTED, SUSPENDED] }
+        - name: q
+          in: query
+          schema: { type: string }
+      responses:
+        '200': { description: Operator list }
+        '403': { description: Forbidden, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /operators/me:
+    get:
+      tags: [Operators]
+      summary: Get current operator profile
+      description: Permission: OPERATOR (own), ADMIN.
+      responses:
+        '200': { description: Operator profile }
+    patch:
+      tags: [Operators]
+      summary: Update own operator profile
+      description: Permission: OPERATOR (own limited fields), ADMIN.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                contactPhone: { type: string }
+                contactEmail: { type: string }
+                address: { type: object }
+      responses:
+        '200': { description: Updated }
+
+  /operators/{id}/approve:
+    post:
+      tags: [Operators]
+      summary: Approve operator
+      description: Permission: ADMIN.
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200': { description: Operator approved }
+        '403': { description: Forbidden, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /operators/{id}/reject:
+    post:
+      tags: [Operators]
+      summary: Reject operator
+      description: Permission: ADMIN.
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string }
+      responses:
+        '200': { description: Operator rejected }
+
+  /operators/{id}/suspend:
+    post:
+      tags: [Operators]
+      summary: Suspend operator
+      description: Permission: ADMIN.
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string }
+      responses:
+        '200': { description: Operator suspended }
+
+  /buses:
+    get:
+      tags: [Buses]
+      summary: List buses
+      description: Permission: OPERATOR (own buses), ADMIN (filter by operatorId).
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: operatorId
+          in: query
+          schema: { type: string }
+        - name: isActive
+          in: query
+          schema: { type: boolean }
+      responses:
+        '200': { description: Bus list }
+    post:
+      tags: [Buses]
+      summary: Create bus
+      description: Permission: OPERATOR (approved/active operator).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BusCreateRequest' }
+      responses:
+        '201': { description: Bus created }
+
+  /buses/{id}:
+    get:
+      tags: [Buses]
+      summary: Get bus by ID
+      description: Permission: OPERATOR (own), ADMIN.
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200': { description: Bus detail }
+    patch:
+      tags: [Buses]
+      summary: Update bus
+      description: Permission: OPERATOR (own), ADMIN.
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BusCreateRequest' }
+      responses:
+        '200': { description: Bus updated }
+
+  /routes:
+    get:
+      tags: [Routes]
+      summary: List routes
+      description: Permission: OPERATOR (own), ADMIN; public read may be limited.
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: operatorId
+          in: query
+          schema: { type: string }
+        - name: originCity
+          in: query
+          schema: { type: string }
+        - name: destinationCity
+          in: query
+          schema: { type: string }
+        - name: isActive
+          in: query
+          schema: { type: boolean }
+      responses:
+        '200': { description: Route list }
+    post:
+      tags: [Routes]
+      summary: Create route
+      description: Permission: OPERATOR (own).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RouteCreateRequest' }
+      responses:
+        '201': { description: Route created }
+
+  /routes/{id}:
+    get:
+      tags: [Routes]
+      summary: Get route
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200': { description: Route detail }
+    patch:
+      tags: [Routes]
+      summary: Update route
+      description: Permission: OPERATOR (own), ADMIN.
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RouteCreateRequest' }
+      responses:
+        '200': { description: Route updated }
+
+  /trips/search:
+    get:
+      tags: [Trips]
+      summary: Search published trips
+      security: []
+      parameters:
+        - name: originCity
+          in: query
+          required: true
+          schema: { type: string }
+        - name: destinationCity
+          in: query
+          required: true
+          schema: { type: string }
+        - name: journeyDate
+          in: query
+          required: true
+          schema: { type: string, example: "2026-12-20" }
+          description: Asia/Dhaka date (YYYY-MM-DD)
+        - name: operatorId
+          in: query
+          schema: { type: string }
+        - name: departureFrom
+          in: query
+          schema: { type: string, example: "06:00" }
+        - name: departureTo
+          in: query
+          schema: { type: string, example: "23:59" }
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - $ref: '#/components/parameters/SortByParam'
+        - $ref: '#/components/parameters/SortOrderParam'
+      responses:
+        '200':
+          description: Trip search results
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Trip' }
+                  meta: { $ref: '#/components/schemas/PaginationMeta' }
+
+  /trips:
+    get:
+      tags: [Trips]
+      summary: List trips (operator/admin)
+      description: Permission: OPERATOR (own), ADMIN.
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: operatorId
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string, enum: [DRAFT, PUBLISHED, UNPUBLISHED, CANCELLED, COMPLETED] }
+        - name: journeyDate
+          in: query
+          schema: { type: string }
+      responses:
+        '200': { description: Trip list }
+    post:
+      tags: [Trips]
+      summary: Create trip
+      description: Permission: OPERATOR (own, active operator).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TripCreateRequest' }
+      responses:
+        '201': { description: Trip created }
+
+  /trips/{id}:
+    get:
+      tags: [Trips]
+      summary: Get trip details
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Trip detail
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data: { $ref: '#/components/schemas/Trip' }
+        '404': { description: Not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+    patch:
+      tags: [Trips]
+      summary: Update trip (limited by status/policy)
+      description: Permission: OPERATOR (own), ADMIN.
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TripCreateRequest' }
+      responses:
+        '200': { description: Trip updated }
+
+  /trips/{id}/publish:
+    post:
+      tags: [Trips]
+      summary: Publish trip
+      description: Permission: OPERATOR (own, active), ADMIN.
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200': { description: Trip published }
+
+  /trips/{id}/cancel:
+    post:
+      tags: [Trips]
+      summary: Cancel trip
+      description: Permission: OPERATOR (own), ADMIN. Affects confirmed bookings/refunds.
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string }
+      responses:
+        '200': { description: Trip cancelled }
+
+  /trips/{id}/seats:
+    get:
+      tags: [Trips]
+      summary: Get trip seat map
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Seat map
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      tripId: { type: string }
+                      seats:
+                        type: array
+                        items: { $ref: '#/components/schemas/TripSeat' }
+
+  /bookings:
+    get:
+      tags: [Bookings]
+      summary: List bookings
+      description: Passenger sees own bookings; Operator sees own trip bookings (manifest scope); Admin sees all.
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: tripId
+          in: query
+          schema: { type: string }
+        - name: operatorId
+          in: query
+          schema: { type: string }
+        - name: fromDate
+          in: query
+          schema: { type: string, format: date-time }
+        - name: toDate
+          in: query
+          schema: { type: string, format: date-time }
+      responses:
+        '200': { description: Booking list }
+    post:
+      tags: [Bookings]
+      summary: Create booking and hold seats
+      description: Permission: PASSENGER. Backend calculates fare and atomically holds seats.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateBookingRequest' }
+      responses:
+        '201':
+          description: Booking held
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data: { $ref: '#/components/schemas/Booking' }
+        '409': { description: Seat conflict / hold conflict, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /bookings/{id}:
+    get:
+      tags: [Bookings]
+      summary: Get booking detail
+      description: Permission: PASSENGER (own), OPERATOR (own trip), ADMIN.
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200': { description: Booking detail }
+        '403': { description: Forbidden, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '404': { description: Not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /bookings/{id}/cancel:
+    post:
+      tags: [Bookings]
+      summary: Cancel booking (passenger/admin per policy)
+      description: Passenger can cancel own eligible booking before cutoff. Admin may perform support action per policy.
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CancelBookingRequest' }
+      responses:
+        '200': { description: Cancellation accepted/recorded }
+        '409': { description: Not eligible / invalid state, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /payments/initiate:
+    post:
+      tags: [Payments]
+      summary: Initiate payment for held booking
+      description: Permission: PASSENGER (own booking). Creates provider payment session.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PaymentInitiateRequest' }
+      responses:
+        '201':
+          description: Payment initiated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      payment: { $ref: '#/components/schemas/Payment' }
+                      gatewayUrl: { type: string, format: uri }
+                      providerSessionId: { type: string }
+
+  /payments/webhook/{provider}:
+    post:
+      tags: [Payments]
+      summary: Payment provider webhook/callback
+      description: Public endpoint for gateway callbacks. Must be signature-verified and idempotent. Does not trust client redirect state.
+      security: []
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema: { type: string, enum: [sslcommerz, bkash, nagad] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200': { description: Webhook processed idempotently }
+        '400': { description: Invalid payload/signature, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /payments/{id}:
+    get:
+      tags: [Payments]
+      summary: Get payment status
+      description: Permission: PASSENGER (own), OPERATOR (own-trip related, limited), ADMIN.
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200': { description: Payment detail }
+
+  /payments/booking/{bookingId}:
+    get:
+      tags: [Payments]
+      summary: List payments for a booking
+      description: Permission: PASSENGER (own), ADMIN, OPERATOR (own-trip related limited).
+      parameters:
+        - name: bookingId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Payment list for booking }
+
+  /tickets/booking/{bookingId}:
+    get:
+      tags: [Tickets]
+      summary: Get ticket by booking ID
+      description: Permission: PASSENGER (own), OPERATOR (own trip), ADMIN.
+      parameters:
+        - name: bookingId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Ticket detail
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data: { $ref: '#/components/schemas/Ticket' }
+
+  /tickets/pnr/{pnr}:
+    get:
+      tags: [Tickets]
+      summary: Get ticket by PNR
+      description: Permission: PASSENGER (own), OPERATOR (own trip), ADMIN.
+      parameters:
+        - name: pnr
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Ticket detail }
+        '404': { description: Not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
+  /tickets/validate:
+    post:
+      tags: [Tickets]
+      summary: Validate ticket/PNR for boarding
+      description: Permission: OPERATOR (own trip), ADMIN.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pnr]
+              properties:
+                pnr: { type: string }
+                tripId: { type: string, description: "Optional extra scope check." }
+      responses:
+        '200': { description: Ticket valid; returns ticket details }
+
+  /tickets/{id}/board:
+    post:
+      tags: [Tickets]
+      summary: Mark ticket as boarded
+      description: Permission: OPERATOR (own trip), ADMIN. Idempotent if already boarded.
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200': { description: Ticket marked boarded }
+
+  /cancellations:
+    get:
+      tags: [Cancellations]
+      summary: List cancellations/refunds
+      description: Passenger sees own; Operator sees own-trip related; Admin sees all.
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: bookingId
+          in: query
+          schema: { type: string }
+        - name: refundStatus
+          in: query
+          schema: { type: string, enum: [NOT_REQUIRED, PENDING, PROCESSING, SUCCEEDED, FAILED] }
+      responses:
+        '200': { description: Cancellation list }
+
+  /cancellations/{id}:
+    get:
+      tags: [Cancellations]
+      summary: Get cancellation/refund detail
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200': { description: Cancellation detail }
+
+  /cancellations/{id}/refund-status:
+    patch:
+      tags: [Cancellations]
+      summary: Update refund status (support/admin workflow)
+      description: Permission: ADMIN (or authorized support role in future). Audited.
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refundStatus]
+              properties:
+                refundStatus: { type: string, enum: [NOT_REQUIRED, PENDING, PROCESSING, SUCCEEDED, FAILED] }
+                providerRefundRef: { type: string }
+                note: { type: string }
+      responses:
+        '200': { description: Refund status updated }
+
+  /admin/config:
+    get:
+      tags: [Admin]
+      summary: Get platform configuration
+      description: Permission: ADMIN.
+      responses:
+        '200':
+          description: Config
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data: { $ref: '#/components/schemas/AdminConfig' }
+    patch:
+      tags: [Admin]
+      summary: Update platform configuration
+      description: Permission: ADMIN. Validated and audit-logged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminConfig' }
+      responses:
+        '200': { description: Config updated }
+
+  /admin/audit-logs:
+    get:
+      tags: [Admin]
+      summary: List audit logs
+      description: Permission: ADMIN.
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: entityType
+          in: query
+          schema: { type: string }
+        - name: entityId
+          in: query
+          schema: { type: string }
+        - name: actorUserId
+          in: query
+          schema: { type: string }
+      responses:
+        '200': { description: Audit log list }
