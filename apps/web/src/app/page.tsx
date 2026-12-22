@@ -1,46 +1,41 @@
+import { AuthNav } from "@/components/auth/AuthNav";
+import { HeroSection } from "@/components/home/HeroSection";
+
 export default function Home() {
   return (
-    <main className="flex min-h-screen flex-col">
-      <header className="border-b border-black/10 bg-white/90 backdrop-blur dark:border-white/10 dark:bg-black/90">
-        <div className="mx-auto flex w-full max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
-          <p className="text-lg font-semibold tracking-tight">BusTicket</p>
-          <p className="text-sm text-zinc-600 dark:text-zinc-400">Bangladesh</p>
+    <main className="min-h-screen bg-background">
+      <header className="relative z-10 border-b border-black/[0.06] bg-[#f7f7f4]/90">
+        <div className="mx-auto flex h-[88px] w-full max-w-[1440px] items-center justify-between px-5 sm:px-8 lg:px-12 xl:px-16">
+          <div className="flex items-center gap-3">
+            <span
+              aria-hidden="true"
+              className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#1f5f4f] text-sm font-semibold text-white"
+            >
+              B
+            </span>
+            <div>
+              <p className="text-base font-semibold tracking-tight text-[#18211d]">
+                BusTicket
+              </p>
+              <p className="text-[11px] tracking-wide text-[#6a726e]">
+                Bangladesh
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 sm:gap-4">
+            <a
+              href="#search-trips"
+              className="hidden rounded-full border border-[#1a1d1b]/15 px-5 py-2.5 text-sm font-medium text-[#1a1d1b] transition-colors hover:border-[#1a1d1b]/30 hover:bg-white/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1f5f4f] focus-visible:ring-offset-2 focus-visible:ring-offset-[#f7f7f4] md:inline-flex"
+            >
+              Book a seat
+            </a>
+            <AuthNav />
+          </div>
         </div>
       </header>
 
-      <section className="mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-4 py-12 sm:px-6 sm:py-20">
-        <p className="text-sm font-medium uppercase tracking-[0.2em] text-zinc-500 dark:text-zinc-400">
-          Multi-operator platform
-        </p>
-        <h1 className="mt-4 max-w-3xl text-4xl font-semibold leading-tight tracking-tight sm:text-5xl">
-          Book bus tickets across Bangladesh with confidence.
-        </h1>
-        <p className="mt-6 max-w-2xl text-base leading-7 text-zinc-600 dark:text-zinc-400 sm:text-lg">
-          Search routes, choose seats, and manage trips in one place. Passenger, operator,
-          and admin experiences will be built on this foundation.
-        </p>
-
-        <div className="mt-10 grid gap-4 sm:grid-cols-3">
-          <div className="rounded-2xl border border-black/10 bg-white p-5 dark:border-white/10 dark:bg-zinc-950">
-            <h2 className="text-base font-medium">Passengers</h2>
-            <p className="mt-2 text-sm leading-6 text-zinc-600 dark:text-zinc-400">
-              Find trips, reserve seats, and get confirmed tickets.
-            </p>
-          </div>
-          <div className="rounded-2xl border border-black/10 bg-white p-5 dark:border-white/10 dark:bg-zinc-950">
-            <h2 className="text-base font-medium">Operators</h2>
-            <p className="mt-2 text-sm leading-6 text-zinc-600 dark:text-zinc-400">
-              Manage buses, routes, schedules, and bookings.
-            </p>
-          </div>
-          <div className="rounded-2xl border border-black/10 bg-white p-5 dark:border-white/10 dark:bg-zinc-950">
-            <h2 className="text-base font-medium">Admins</h2>
-            <p className="mt-2 text-sm leading-6 text-zinc-600 dark:text-zinc-400">
-              Oversee operators, payments, and platform operations.
-            </p>
-          </div>
-        </div>
-      </section>
+      <HeroSection />
     </main>
   );
 }
